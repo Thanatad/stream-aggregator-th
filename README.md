@@ -42,7 +42,7 @@ stream-aggregator-th/
 │   └── goseries4k.js
 ├── assets/fonts/NotoSansThai-Bold.ttf
 ├── tests/                  # normalize, deduplicator, streamSorter, posterBadge
-├── deploy/                 # stream-aggregator-th.service + README.md
+├── deploy/                 # stream-aggregator-th.service
 ├── data/                   # id-map.json (runtime, gitignored)
 ├── cache/posters/          # disk poster cache (runtime, gitignored)
 ├── .env.example
@@ -155,7 +155,3 @@ https://<your-tailscale-host>/stream-aggregator-th/manifest.json
 ```
 
 > หมายเหตุ: `PORT` ใน `.env` ต้องตรงกับพอร์ตในคำสั่ง `tailscale funnel` และ `PUBLIC_BASE_URL` ต้องเป็น URL สาธารณะเดียวกับที่ Funnel เปิด เพื่อให้ป้ายบนภาพปกทำงาน
-
-## เอกสารอ้างอิง
-
-- [deploy/README.md](deploy/README.md) — คู่มือ deploy ฉบับเต็ม
