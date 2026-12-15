@@ -6,6 +6,7 @@ import {
 } from './cache.js';
 import { deduplicateItems } from './deduplicator.js';
 import { sortStreams } from './streamSorter.js';
+import { buildPosterUrl } from './posterBadge.js';
 
 function parseSeriesEpisodeId(rawId) {
   const parts = rawId.split(':');
@@ -109,7 +110,7 @@ export function createAggregator({ providers, idMap }) {
         id,
         type,
         name: entry.name,
-        poster,
+        poster: buildPosterUrl(poster, entry.audioType),
         ...(description ? { description } : {}),
         ...(type === 'series' ? { videos } : {})
       };

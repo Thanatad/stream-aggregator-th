@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import { createIdMap } from './services/idMap.js';
 import { createAggregator } from './services/aggregator.js';
+import { createPosterService } from './services/posterBadge.js';
 import { createAddonRouter } from './router.js';
 import { getEnabledProviders } from '../providers/index.js';
 
@@ -14,7 +15,8 @@ await idMap.load();
 
 const providers = getEnabledProviders();
 const aggregator = createAggregator({ providers, idMap });
-const router = createAddonRouter({ aggregator, providers });
+const posterService = createPosterService();
+const router = createAddonRouter({ aggregator, providers, posterService });
 
 const app = express();
 app.set('trust proxy', true);

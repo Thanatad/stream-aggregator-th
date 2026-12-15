@@ -1,0 +1,18 @@
+[Unit]
+Description=Stream Aggregator TH (Stremio / Nuvio Addon)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kali
+WorkingDirectory=/opt/stream-aggregator-th
+EnvironmentFile=/opt/stream-aggregator-th/.env
+ExecStart=/usr/bin/node /opt/stream-aggregator-th/src/index.js
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
