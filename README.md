@@ -158,8 +158,4 @@ https://<your-tailscale-host>/stream-aggregator-th/manifest.json
 
 ## เอกสารอ้างอิง
 
-- [PRD.md](.ai-docs/PRD.md) — เป้าหมาย ขอบเขต และ Acceptance Criteria
-- [ARCHITECTURE.md](.ai-docs/ARCHITECTURE.md) — สถาปัตยกรรมและสัญญาระหว่างชั้น
-- [PROGRESS.md](.ai-docs/PROGRESS.md) — สถานะปัจจุบันและขั้นต่อไป
-- [IMPROVEMENTS.md](.ai-docs/IMPROVEMENTS.md) — แนวทางปรับปรุง
 - [deploy/README.md](deploy/README.md) — คู่มือ deploy ฉบับเต็ม
