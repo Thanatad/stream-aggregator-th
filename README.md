@@ -113,13 +113,24 @@ sudo mkdir -p /opt/stream-aggregator-th
 sudo chown -R $USER:$USER /opt/stream-aggregator-th
 cd /opt/stream-aggregator-th
 
-# คัดลอกไฟล์โปรเจกต์มาที่ /opt/stream-aggregator-th แล้วติดตั้ง dependencies
-npm install --omit=dev
+# clone โปรเจกต์ลงโฟลเดอร์ปัจจุบัน — ห้ามใช้ sudo
+git clone https://github.com/Thanatad/stream-aggregator-th.git .
 
-# ตั้งค่า .env (แนะนำ PORT=7099 และ PUBLIC_BASE_URL=https://<your-tailscale-host>)
+# ติดตั้ง dependencies
+npm install --omit=dev
+```
+
+> **ห้ามใช้ `sudo` ตอน `git clone`** เพราะไฟล์จะถูกสร้างด้วยสิทธิ์ของ root ทำให้ `git pull`, `npm install` และการแก้ไฟล์ภายหลังติดปัญหา permission
+
+จากนั้นตั้งค่า `.env` ให้เรียบร้อย **ก่อน** เริ่มรัน service:
+
+```bash
 cp .env.example .env
 nano .env
 ```
+
+- `PORT=7099`
+- `PUBLIC_BASE_URL=https://<your-tailscale-host>` (ไม่ต้องมี `/` ปิดท้าย)
 
 ### 2. ติดตั้งและรัน systemd service
 
@@ -140,18 +151,43 @@ Service ใช้ `EnvironmentFile=/opt/stream-aggregator-th/.env`, `WorkingDire
 ### 3. เปิดใช้งาน Tailscale Funnel
 
 ```bash
-tailscale funnel --bg --set-path /stream-aggregator-th http://127.0.0.1:7099/stream-aggregator-th
+sudo tailscale funnel --bg --set-path /stream-aggregator-th http://127.0.0.1:7099/stream-aggregator-th
 
 # ตรวจสอบสถานะ Funnel
-tailscale funnel status
+sudo tailscale funnel status
 ```
 
-### 4. ติดตั้งใน Nuvio / Stremio
+คำสั่งนี้รันจากโฟลเดอร์ใดก็ได้ เพราะ `--set-path` เป็นการกำหนด URL path ของ Funnel ไม่ใช่โฟลเดอร์ในเครื่อง หากเคยเปิด root path `/` ค้างไว้ ให้ปิดก่อนด้วย:
 
-ใช้ URL นี้เป็น Addon:
+```bash
+sudo tailscale funnel --bg --set-path / off
+```
+
+### 4. ทดสอบก่อนติดตั้งใน Nuvio / Stremio
+
+ตรวจสอบว่า Funnel ส่งต่อมาถึง service ได้จริง:
+
+```bash
+curl -s https://<your-tailscale-host>/stream-aggregator-th/health
+```
+
+ต้องคืนค่า `{"status":"ok","providers":[...]}` ก่อนไปขั้นถัดไป
+
+หลังจากนั้นใช้ URL นี้เป็น Addon:
 
 ```text
 https://<your-tailscale-host>/stream-aggregator-th/manifest.json
 ```
 
 > หมายเหตุ: `PORT` ใน `.env` ต้องตรงกับพอร์ตในคำสั่ง `tailscale funnel` และ `PUBLIC_BASE_URL` ต้องเป็น URL สาธารณะเดียวกับที่ Funnel เปิด เพื่อให้ป้ายบนภาพปกทำงาน
+
+### 5. อัปเดตเวอร์ชันใหม่ (Update)
+
+```bash
+cd /opt/stream-aggregator-th && git pull && npm install --omit=dev && sudo systemctl restart stream-aggregator-th
+```
+
+```bash
+# ตรวจสอบว่า service กลับมาทำงาน
+sudo systemctl status stream-aggregator-th
+```
