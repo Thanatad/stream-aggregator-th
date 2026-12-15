@@ -18,4 +18,17 @@ describe('sortStreams', () => {
     );
     assert.equal('audioType' in sorted[0], false);
   });
+
+  it('places Thai-dubbed streams from any provider ahead of subbed streams', () => {
+    const input = [
+      { name: 'wowdrama [ซับไทย]', title: 'Ep 1', externalUrl: 'https://wow.test/1', audioType: 'ซับไทย' },
+      { name: 'goseries4k [ซับไทย]', title: 'Ep 1', externalUrl: 'https://go.test/1', audioType: 'ซับไทย' },
+      { name: 'goseries4k [พากย์ไทย+ซับไทย]', title: 'Ep 1', externalUrl: 'https://go.test/dub', audioType: 'พากย์ไทย+ซับไทย' }
+    ];
+
+    const sorted = sortStreams(input);
+    assert.equal(sorted[0].name, 'goseries4k [พากย์ไทย+ซับไทย]');
+    assert.equal(sorted[1].name, 'wowdrama [ซับไทย]');
+    assert.equal(sorted[2].name, 'goseries4k [ซับไทย]');
+  });
 });

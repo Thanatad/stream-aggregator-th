@@ -1,4 +1,5 @@
 const NOISE_PATTERNS = [
+  /^image\s*:\s*/gi,
   /ดูซีรี่ย์(?:จีน|เกาหลี|ญี่ปุ่น|ไทย|ฝรั่ง)?/gi,
   /ดูซีรีส์(?:จีน|เกาหลี|ญี่ปุ่น|ไทย|ฝรั่ง)?/gi,
   /ดูหนัง(?:ออนไลน์|ใหม่|ฟรี|ไทย|ฝรั่ง|จีน|เกาหลี)?/gi,
@@ -12,8 +13,9 @@ const NOISE_PATTERNS = [
   /ตอนที่\s*\d+(?:\s*[-–/]\s*\d+)?/gi,
   /\b(?:season|ss)\.?\s*\d+/gi,
   /ภาค\s*\d+/gi,
-  /\b(?:4k|uhd|fhd|full\s*hd|hd|sd|cam|ts)\b/gi,
-  /\b(?:19\d{2}|20\d{2})\b/g
+  /\b(?:4k|uhd|fhd|full\s*hd|hd|sd|cam|ts|g4)\b/gi,
+  /\b(?:19\d{2}|20\d{2})\b/g,
+  /(?:^|\s)จบ(?=\s|$)/g
 ];
 
 function cleanText(text) {
@@ -29,7 +31,7 @@ function cleanText(text) {
 }
 
 /**
- * Normalize a media title and extract parenthesized English titles for cross-provider matching.
+ * Normalize a media title and extract English/Thai keys for cross-provider matching.
  */
 export function normalizeTitle(rawTitle) {
   const input = String(rawTitle || '').trim();
@@ -44,8 +46,20 @@ export function normalizeTitle(rawTitle) {
   });
 
   const primary = cleanText(withoutParens);
-  const english = englishMatches[0] || '';
-  const keys = Array.from(new Set([english, primary].filter(Boolean)));
+  const latinOnly = primary.replace(/[^\x00-\x7F]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const thaiOnly = primary.replace(/[a-z0-9\s]+/gi, ' ').replace(/\s+/g, ' ').trim();
+
+  const english = englishMatches[0] || (latinOnly.length >= 3 ? latinOnly : '');
+  const keys = Array.from(
+    new Set(
+      [
+        english,
+        primary,
+        latinOnly.length >= 3 ? latinOnly : '',
+        thaiOnly.length >= 2 ? thaiOnly : ''
+      ].filter(Boolean)
+    )
+  );
 
   return { primary, english, keys };
 }

@@ -60,6 +60,35 @@ describe('deduplicateItems', () => {
     assert.ok(saved.sources.goseries4k);
   });
 
+  it('merges wowdrama and goseries4k when English+Thai titles are formatted differently', () => {
+    const idMap = createMemoryIdMap();
+    const items = [
+      {
+        provider: 'wowdrama',
+        url: 'https://wow-drama.com/the-story-untold-2026/',
+        name: 'ดวงใจในรอยเงา',
+        rawTitle: 'ดูซีรี่ย์จีน The Story Untold (2026) ดวงใจในรอยเงา ซับไทย ครบทุกตอน',
+        poster: 'https://wow-drama.com/poster.webp',
+        audioType: 'ซับไทย'
+      },
+      {
+        provider: 'goseries4k',
+        url: 'https://goseries4k.com/the-story-untold/',
+        name: 'ดวงใจในรอยเงา',
+        rawTitle: 'image : ดูซีรี่ย์ The Story Untold ดวงใจในรอยเงา (2026) พากย์ไทย EP.1-22 จบ G4',
+        poster: 'https://goseries4k.com/poster.png',
+        audioType: 'พากย์ไทย'
+      }
+    ];
+
+    const metas = deduplicateItems('series', items, idMap);
+    assert.equal(metas.length, 1);
+    const saved = idMap.get(metas[0].id);
+    assert.equal(saved.audioType, 'พากย์ไทย+ซับไทย');
+    assert.ok(saved.sources.wowdrama);
+    assert.ok(saved.sources.goseries4k);
+  });
+
   it('reuses existing ID from idMap on subsequent calls', () => {
     const idMap = createMemoryIdMap();
     const first = deduplicateItems(

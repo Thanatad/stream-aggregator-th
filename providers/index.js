@@ -1,5 +1,6 @@
 import { wowdramaProvider } from './wowdrama.js';
 import { doonungonlineProvider } from './doonungonline.js';
+import { goseries4kProvider } from './goseries4k.js';
 
 function isEnabled(envName, defaultValue = true) {
   const val = process.env[envName];
@@ -17,6 +18,9 @@ export function getEnabledProviders() {
   }
   if (isEnabled('ENABLE_DOONUNGONLINE', true)) {
     providers.push(doonungonlineProvider);
+  }
+  if (isEnabled('ENABLE_GOSERIES4K', true)) {
+    providers.push(goseries4kProvider);
   }
   return providers;
 }
