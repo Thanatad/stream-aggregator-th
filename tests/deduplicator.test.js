@@ -1,0 +1,78 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { deduplicateItems, buildItemId } from '../src/services/deduplicator.js';
+
+function createMemoryIdMap() {
+  const store = new Map();
+  return {
+    get: (id) => store.get(id) || null,
+    findByNormalizedKey: (type, keys) => {
+      for (const entry of store.values()) {
+        if (entry.type === type && keys.some((k) => entry.normalizedKeys.includes(k))) {
+          return entry;
+        }
+      }
+      return null;
+    },
+    upsert: (id, data) => {
+      const prev = store.get(id) || {};
+      const next = {
+        ...prev,
+        ...data,
+        id,
+        sources: { ...(prev.sources || {}), ...(data.sources || {}) }
+      };
+      store.set(id, next);
+      return next;
+    }
+  };
+}
+
+describe('deduplicateItems', () => {
+  it('merges same series across two providers using parenthesized English title', () => {
+    const idMap = createMemoryIdMap();
+    const items = [
+      {
+        provider: 'wowdrama',
+        url: 'https://wow-drama.com/tamed-2026/',
+        name: 'กฎเหล็กล่ามรัก',
+        rawTitle: 'ดูซีรี่ย์จีน กฎเหล็กล่ามรัก (Tamed) (2026) ซับไทย',
+        poster: 'https://wow-drama.com/poster.webp',
+        audioType: 'ซับไทย'
+      },
+      {
+        provider: 'goseries4k',
+        url: 'https://goseries4k.com/tamed/',
+        name: 'Tamed พากย์ไทย',
+        rawTitle: 'Tamed (2026) พากย์ไทย HD',
+        poster: '',
+        audioType: 'พากย์ไทย'
+      }
+    ];
+
+    const metas = deduplicateItems('series', items, idMap);
+    assert.equal(metas.length, 1);
+    assert.match(metas[0].id, /^sat:series:[a-f0-9]{12}$/);
+
+    const saved = idMap.get(metas[0].id);
+    assert.equal(saved.audioType, 'พากย์ไทย+ซับไทย');
+    assert.ok(saved.sources.wowdrama);
+    assert.ok(saved.sources.goseries4k);
+  });
+
+  it('reuses existing ID from idMap on subsequent calls', () => {
+    const idMap = createMemoryIdMap();
+    const first = deduplicateItems(
+      'movie',
+      [{ provider: 'doonungonline', url: 'https://a.test/1', name: 'Inception', rawTitle: 'Inception (2010) พากย์ไทย', poster: 'p1', audioType: 'พากย์ไทย' }],
+      idMap
+    );
+    const second = deduplicateItems(
+      'movie',
+      [{ provider: 'doonungonline', url: 'https://a.test/1', name: 'Inception', rawTitle: 'Inception (2010) พากย์ไทย', poster: 'p1', audioType: 'พากย์ไทย' }],
+      idMap
+    );
+    assert.equal(first[0].id, second[0].id);
+    assert.equal(first[0].id, buildItemId('movie', ['inception']));
+  });
+});

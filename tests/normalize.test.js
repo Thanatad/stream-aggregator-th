@@ -1,0 +1,32 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeTitle, detectAudioType } from '../src/services/normalize.js';
+
+describe('normalizeTitle', () => {
+  it('strips Thai streaming tags, EP, quality, year, and extracts parenthesized English title', () => {
+    const res = normalizeTitle('ดูซีรี่ย์จีน Tamed (2026) กฎเหล็กล่ามรัก ซับไทย EP.1-12 HD');
+    assert.equal(res.primary, 'tamed กฎเหล็กล่ามรัก');
+    assert.deepEqual(res.keys, ['tamed กฎเหล็กล่ามรัก']);
+  });
+
+  it('extracts parenthesized English title when Thai title is outside', () => {
+    const res = normalizeTitle('กฎเหล็กล่ามรัก (Tamed) (2026) พากย์ไทย 4K Season 1');
+    assert.equal(res.english, 'tamed');
+    assert.equal(res.primary, 'กฎเหล็กล่ามรัก');
+    assert.deepEqual(res.keys, ['tamed', 'กฎเหล็กล่ามรัก']);
+  });
+
+  it('normalizes Season/ภาค and Thai episode markers', () => {
+    const res = normalizeTitle('ซีรีส์เกาหลี Squid Game ภาค 2 ตอนที่ 1-7 เต็มเรื่อง พากย์ไทย');
+    assert.equal(res.primary, 'squid game');
+  });
+});
+
+describe('detectAudioType', () => {
+  it('detects Thai dub, Thai sub, and both', () => {
+    assert.equal(detectAudioType('หนังใหม่ พากย์ไทย'), 'พากย์ไทย');
+    assert.equal(detectAudioType('ซีรี่ย์จีน ซับไทย'), 'ซับไทย');
+    assert.equal(detectAudioType('พากย์ไทย + ซับไทย'), 'พากย์ไทย+ซับไทย');
+    assert.equal(detectAudioType('Unknown'), null);
+  });
+});
