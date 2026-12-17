@@ -53,6 +53,7 @@ describe('deduplicateItems', () => {
     const metas = deduplicateItems('series', items, idMap);
     assert.equal(metas.length, 1);
     assert.match(metas[0].id, /^sat:series:[a-f0-9]{12}$/);
+    assert.equal(metas[0].poster, 'https://wow-drama.com/poster.webp');
 
     const saved = idMap.get(metas[0].id);
     assert.equal(saved.audioType, 'พากย์ไทย+ซับไทย');
@@ -83,6 +84,7 @@ describe('deduplicateItems', () => {
 
     const metas = deduplicateItems('series', items, idMap);
     assert.equal(metas.length, 1);
+    assert.equal(metas[0].poster, 'https://wow-drama.com/poster.webp');
     const saved = idMap.get(metas[0].id);
     assert.equal(saved.audioType, 'พากย์ไทย+ซับไทย');
     assert.ok(saved.sources.wowdrama);
@@ -103,5 +105,6 @@ describe('deduplicateItems', () => {
     );
     assert.equal(first[0].id, second[0].id);
     assert.equal(first[0].id, buildItemId('movie', ['inception']));
+    assert.equal(first[0].poster, 'p1');
   });
 });

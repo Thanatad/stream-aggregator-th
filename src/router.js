@@ -17,9 +17,9 @@ function parseExtra(extraStr) {
 }
 
 /**
- * Create the Express router handling Stremio endpoints, poster badges, and health checks.
+ * Create the Express router handling Stremio endpoints and health checks.
  */
-export function createAddonRouter({ aggregator, providers, posterService }) {
+export function createAddonRouter({ aggregator, providers }) {
   const router = express.Router();
 
   router.use((req, res, next) => {
@@ -81,39 +81,6 @@ export function createAddonRouter({ aggregator, providers, posterService }) {
     } catch (err) {
       console.error('[router] stream error:', err);
       res.status(500).json({ streams: [] });
-    }
-  });
-
-  router.get('/poster', async (req, res) => {
-    const rawUrl = String(req.query.url || '').trim();
-    const tags = String(req.query.tags || '').trim();
-
-    let parsedUrl;
-    try {
-      parsedUrl = new URL(rawUrl);
-    } catch {
-      return res.status(400).json({ error: 'Invalid poster url' });
-    }
-
-    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      return res.status(400).json({ error: 'Unsupported poster protocol' });
-    }
-
-    if (!posterService || !tags) {
-      return res.redirect(302, rawUrl);
-    }
-
-    try {
-      const result = await posterService.getBadgedPoster(rawUrl, tags);
-      if (!result) {
-        return res.redirect(302, rawUrl);
-      }
-      res.setHeader('Content-Type', result.contentType);
-      res.setHeader('Cache-Control', 'public, max-age=604800');
-      return res.send(result.buffer);
-    } catch (err) {
-      console.warn('[poster] Fallback to original URL:', err.message);
-      return res.redirect(302, rawUrl);
     }
   });
 

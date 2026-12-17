@@ -1,4 +1,5 @@
 export const CATALOG_TTL_MS = 15 * 60 * 1000;
+export const CATALOG_FAILURE_TTL_MS = 30 * 1000;
 export const META_TTL_MS = 6 * 60 * 60 * 1000;
 export const STREAM_TTL_MS = 30 * 60 * 1000;
 
@@ -19,6 +20,17 @@ export function createCache(maxSize = 500) {
       store.delete(key);
       store.set(key, entry);
       return entry.value;
+    },
+
+    getEntry(key) {
+      const entry = store.get(key);
+      if (!entry) return undefined;
+      const expired = Date.now() > entry.expiresAt;
+      if (!expired) {
+        store.delete(key);
+        store.set(key, entry);
+      }
+      return { value: entry.value, expired };
     },
 
     set(key, value, ttlMs) {

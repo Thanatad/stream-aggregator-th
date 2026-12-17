@@ -9,6 +9,45 @@ const CATEGORY_URLS = {
   'sat-series-jp': `${BASE_URL}/category/japan-series/`,
   'sat-series-th': `${BASE_URL}/category/the-series-th/`
 };
+const REQUEST_TIMEOUT_MS = Number(process.env.WOWDRAMA_TIMEOUT_MS) || 60000;
+const PAGE_CACHE_TTL_MS = 15 * 60 * 1000;
+const PAGE_CACHE_MAX = 50;
+
+const pageCache = new Map();
+const inFlightPages = new Map();
+
+async function fetchPage(url) {
+  const cached = pageCache.get(url);
+  if (cached && cached.expiresAt > Date.now()) {
+    pageCache.delete(url);
+    pageCache.set(url, cached);
+    return cached.html;
+  }
+
+  if (inFlightPages.has(url)) return inFlightPages.get(url);
+
+  const promise = fetchText(url, { timeoutMs: REQUEST_TIMEOUT_MS })
+    .then((html) => {
+      if (pageCache.size >= PAGE_CACHE_MAX) {
+        pageCache.delete(pageCache.keys().next().value);
+      }
+      pageCache.set(url, { html, expiresAt: Date.now() + PAGE_CACHE_TTL_MS });
+      return html;
+    })
+    .finally(() => {
+      inFlightPages.delete(url);
+    });
+
+  inFlightPages.set(url, promise);
+  return promise;
+}
+
+function prefetchCategoryPages(activeUrl) {
+  for (const url of Object.values(CATEGORY_URLS)) {
+    if (url === activeUrl) continue;
+    fetchPage(url).catch(() => {});
+  }
+}
 
 function parseCards(html) {
   const $ = load(html);
@@ -23,7 +62,9 @@ function parseCards(html) {
     const titleText = card.find('.info .entry-title a').first().text().trim();
     const altText = linkEl.attr('alt') || linkEl.attr('title') || titleText;
     const imgEl = card.find('.pic img').first();
-    const poster = imgEl.attr('data-src') || imgEl.attr('src') || '';
+    const dataSrc = imgEl.attr('data-wpfc-original-src') || imgEl.attr('data-src') || '';
+    const src = imgEl.attr('src') || '';
+    const poster = dataSrc || (src.startsWith('data:') ? '' : src);
     const langText = card.find('.imdb').text().trim();
 
     items.push({
@@ -94,16 +135,17 @@ export const wowdramaProvider = {
     } else if (CATEGORY_URLS[catalogId]) {
       const baseCat = CATEGORY_URLS[catalogId];
       targetUrl = page > 1 ? `${baseCat}page/${page}/` : baseCat;
+      if (page === 1) prefetchCategoryPages(targetUrl);
     } else {
       return [];
     }
 
-    const html = await fetchText(targetUrl);
+    const html = await fetchPage(targetUrl);
     return parseCards(html);
   },
 
   async getMeta(source) {
-    const html = await fetchText(source.url);
+    const html = await fetchPage(source.url);
     const { epData, description } = extractPlayerConfig(html);
 
     const entries = Object.values(epData);
@@ -126,7 +168,7 @@ export const wowdramaProvider = {
   },
 
   async getStreams(source, { episode = 1 }) {
-    const html = await fetchText(source.url);
+    const html = await fetchPage(source.url);
     const { epData, miruAjaxUrl, miruNonce } = extractPlayerConfig(html);
 
     const entries = Object.entries(epData);

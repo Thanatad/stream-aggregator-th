@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import { createIdMap } from './services/idMap.js';
 import { createAggregator } from './services/aggregator.js';
-import { createPosterService } from './services/posterBadge.js';
 import { createAddonRouter } from './router.js';
 import { getEnabledProviders } from '../providers/index.js';
 
@@ -15,8 +14,7 @@ await idMap.load();
 
 const providers = getEnabledProviders();
 const aggregator = createAggregator({ providers, idMap });
-const posterService = createPosterService();
-const router = createAddonRouter({ aggregator, providers, posterService });
+const router = createAddonRouter({ aggregator, providers });
 
 const app = express();
 app.set('trust proxy', true);
@@ -29,6 +27,14 @@ app.use('/', router);
 const server = app.listen(PORT, () => {
   console.log(`[server] Listening on http://localhost:${PORT} (BASE_PATH: ${BASE_PATH})`);
   console.log(`[server] Enabled providers: ${providers.map((p) => p.name).join(', ') || 'none'}`);
+
+  const warmupTimer = setTimeout(() => {
+    console.log('[catalog] warm-up started');
+    aggregator.warmCatalogs().catch((err) => {
+      console.warn('[catalog] warm-up failed:', err?.message || err);
+    });
+  }, 2000);
+  warmupTimer.unref();
 });
 
 async function shutdown(signal) {

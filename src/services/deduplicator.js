@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import { normalizeTitle } from './normalize.js';
-import { buildPosterUrl } from './posterBadge.js';
 
 /**
  * Build a stable Stremio item ID in the format sat:<type>:<hash>.
@@ -85,7 +84,7 @@ export function deduplicateItems(type, items, idMap) {
       id: g.id,
       type: g.type,
       name: g.name,
-      poster: buildPosterUrl(g.poster, g.audioType),
+      poster: g.poster,
       ...(g.description ? { description: g.description } : {})
     };
   });

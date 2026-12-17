@@ -14,8 +14,7 @@ Stremio-compatible Addon สำหรับ **Nuvio (Google TV)** และ **St
 - **รวมการ์ดซ้ำ (Cross-provider Deduplication)** — เรื่องเดียวกันจากหลายเว็บถูกรวมเป็นการ์ดเดียว โดย normalize ชื่อเรื่อง (ตัด `พากย์ไทย` / `ซับไทย`, `EP`, `HD` / `4K`, ปี, `Season` / ภาค และเทียบชื่อภาษาอังกฤษในวงเล็บ)
 - **ID ถาวร** — รูปแบบ `sat:<type>:<hash>` บันทึกลง `data/id-map.json` (debounced write) ทำให้ Continue Watching ไม่หายหลัง restart
 - **เรียงพากย์ไทยขึ้นอันแรก** — `/stream` จัดลิงก์ `พากย์ไทย` ก่อน `ซับไทย` เสมอ พร้อมระบุชื่อ Provider ในชื่อสตรีม
-- **ป้ายบอกเสียง/ซับบนภาพปก** — Endpoint `/poster` เรนเดอร์ป้าย `พากย์ไทย` / `ซับไทย` ด้วย `sharp` + ฟอนต์ `NotoSansThai-Bold.ttf` และ Fallback กลับภาพปกเดิมทันทีหากผิดพลาด
-- **Cache 2 ชั้น** — Memory LRU: Catalog `15m`, Meta `6h`, Stream `30m` · Disk poster cache: `cache/posters/` TTL `7d`, สูงสุด `250 MB` (auto-evict ไฟล์เก่าสุด)
+- **Cache** — Memory LRU: Catalog `15m`, Meta `6h`, Stream `30m`
 - **ทนทานต่อต้นทางล่ม** — เรียก Provider ผ่าน `Promise.allSettled` พร้อม timeout `5s` หากเว็บใดล่มยังแสดงผลจากเว็บที่เหลือได้
 
 ## โครงสร้างโปรเจกต์
@@ -24,7 +23,7 @@ Stremio-compatible Addon สำหรับ **Nuvio (Google TV)** และ **St
 stream-aggregator-th/
 ├── src/
 │   ├── index.js            # Express server, mount router ที่ BASE_PATH และ /
-│   ├── router.js           # CORS, endpoints, /poster, /health
+│   ├── router.js           # CORS, endpoints, /health
 │   ├── manifest.js         # Stremio manifest (5 Home + 2 Search catalogs)
 │   ├── utils/http.js       # fetchText / fetchJson (timeout, CF_COOKIE, FLARESOLVERR_URL)
 │   └── services/
@@ -32,19 +31,16 @@ stream-aggregator-th/
 │       ├── cache.js        # Memory LRU
 │       ├── idMap.js        # data/id-map.json (debounced atomic write)
 │       ├── normalize.js    # normalize ชื่อเรื่อง
-│       ├── deduplicator.js # รวมการ์ดซ้ำ + แปลง poster URL
-│       ├── streamSorter.js # เรียงพากย์ไทยก่อน
-│       └── posterBadge.js  # ป้ายบนภาพปก + disk cache
+│       ├── deduplicator.js # รวมการ์ดซ้ำ
+│       └── streamSorter.js # เรียงพากย์ไทยก่อน
 ├── providers/
 │   ├── index.js            # provider registry + toggle ด้วย env
 │   ├── wowdrama.js
 │   ├── doonungonline.js
 │   └── goseries4k.js
-├── assets/fonts/NotoSansThai-Bold.ttf
-├── tests/                  # normalize, deduplicator, streamSorter, posterBadge
+├── tests/                  # normalize, deduplicator, streamSorter ฯลฯ
 ├── deploy/                 # stream-aggregator-th.service
 ├── data/                   # id-map.json (runtime, gitignored)
-├── cache/posters/          # disk poster cache (runtime, gitignored)
 ├── .env.example
 └── package.json
 ```
@@ -75,11 +71,11 @@ npm run dev        # node --watch src/index.js
 | --- | --- | --- |
 | `PORT` | `7000` | พอร์ตของ Express server |
 | `BASE_PATH` | `/stream-aggregator-th` | subpath ที่ mount router (ใส่ `/` เพื่อเสิร์ฟที่ root) |
-| `PUBLIC_BASE_URL` | (ว่าง) | base URL สาธารณะ (เช่น `https://<host>`) ใช้สร้างลิงก์ `/poster` — **ถ้าไม่ตั้ง จะไม่มีการใส่ป้ายบนภาพปก** |
 | `ENABLE_WOWDRAMA` | `true` | เปิด/ปิด provider `wowdrama` |
 | `ENABLE_DOONUNGONLINE` | `true` | เปิด/ปิด provider `doonungonline` |
 | `ENABLE_GOSERIES4K` | `true` | เปิด/ปิด provider `goseries4k` |
 | `REQUEST_TIMEOUT_MS` | `5000` | timeout ของ HTTP request ไปต้นทาง |
+| `WOWDRAMA_TIMEOUT_MS` | `60000` | timeout ของ HTTP request สำหรับ `wowdrama` (ต้นทางตอบช้า) |
 | `CF_COOKIE` | (ว่าง) | Cookie สำหรับข้าม Cloudflare challenge (ไม่บังคับ) |
 | `FLARESOLVERR_URL` | (ว่าง) | URL ของ FlareSolverr (ไม่บังคับ) |
 
@@ -101,7 +97,6 @@ npm run lint       # node --check ทุกไฟล์ใน src/ และ pro
 | `GET {BASE_PATH}/catalog/:type/:id/:extra.json` | Catalog พร้อม `skip` / `search` (URL-encoded) |
 | `GET {BASE_PATH}/meta/:type/:id.json` | รายละเอียดเรื่อง + episodes |
 | `GET {BASE_PATH}/stream/:type/:id.json` | ลิงก์สตรีม (พากย์ไทยขึ้นก่อน) |
-| `GET {BASE_PATH}/poster?url=<encoded>&tags=dub\|sub\|dub,sub` | ภาพปกพร้อมป้าย (`image/webp`, cache 7 วัน, Fallback `302` ไปภาพเดิม) |
 | `GET {BASE_PATH}/health` | สถานะเซิร์ฟเวอร์ + providers ที่เปิดอยู่ |
 
 ## Deploy บน Raspberry Pi (systemd + Tailscale Funnel)
@@ -130,7 +125,6 @@ nano .env
 ```
 
 - `PORT=7099`
-- `PUBLIC_BASE_URL=https://<your-tailscale-host>` (ไม่ต้องมี `/` ปิดท้าย)
 
 ### 2. ติดตั้งและรัน systemd service
 
@@ -179,7 +173,7 @@ curl -s https://<your-tailscale-host>/stream-aggregator-th/health
 https://<your-tailscale-host>/stream-aggregator-th/manifest.json
 ```
 
-> หมายเหตุ: `PORT` ใน `.env` ต้องตรงกับพอร์ตในคำสั่ง `tailscale funnel` และ `PUBLIC_BASE_URL` ต้องเป็น URL สาธารณะเดียวกับที่ Funnel เปิด เพื่อให้ป้ายบนภาพปกทำงาน
+> หมายเหตุ: `PORT` ใน `.env` ต้องตรงกับพอร์ตในคำสั่ง `tailscale funnel`
 
 ### 5. อัปเดตเวอร์ชันใหม่ (Update)
 

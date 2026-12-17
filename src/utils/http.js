@@ -1,6 +1,7 @@
 const DEFAULT_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS) || 5000;
-const USER_AGENT =
+export const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const ACCEPT_HTML = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 
 function isCloudflareChallenge(status, body) {
   if (status !== 403 && status !== 503) return false;
@@ -30,8 +31,10 @@ async function fetchViaFlareSolverr(url, flareSolverrUrl, timeoutMs) {
  */
 export async function fetchText(url, options = {}) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const acceptStatuses = options.acceptStatuses || [];
   const headers = {
     'User-Agent': USER_AGENT,
+    Accept: ACCEPT_HTML,
     'Accept-Language': 'th-TH,th;q=0.9,en;q=0.8',
     ...options.headers
   };
@@ -53,8 +56,10 @@ export async function fetchText(url, options = {}) {
     return fetchViaFlareSolverr(url, flareUrl, timeoutMs);
   }
 
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} for ${url}`);
+  if (!res.ok && !acceptStatuses.includes(res.status)) {
+    const error = new Error(`HTTP ${res.status} for ${url}`);
+    error.status = res.status;
+    throw error;
   }
   return text;
 }
