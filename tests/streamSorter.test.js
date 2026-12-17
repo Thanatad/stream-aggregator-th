@@ -14,9 +14,24 @@ describe('sortStreams', () => {
     const sorted = sortStreams(input);
     assert.deepEqual(
       sorted.map((s) => s.externalUrl),
-      ['https://b.test/dub1', 'https://d.test/dub2', 'https://a.test/sub', 'https://c.test/other']
+      ['https://d.test/dub2', 'https://b.test/dub1', 'https://a.test/sub', 'https://c.test/other']
     );
     assert.equal('audioType' in sorted[0], false);
+  });
+
+  it('prioritizes wowdrama first within the same audio tier', () => {
+    const input = [
+      { name: 'goseries4k [พากย์ไทย]', title: 'EP 1', externalUrl: 'https://go.test/dub', audioType: 'พากย์ไทย' },
+      { name: 'wowdrama [พากย์ไทย]', title: 'EP 1', externalUrl: 'https://wow.test/dub', audioType: 'พากย์ไทย' },
+      { name: 'goseries4k [ซับไทย]', title: 'EP 1', externalUrl: 'https://go.test/sub', audioType: 'ซับไทย' },
+      { name: 'wowdrama [ซับไทย]', title: 'EP 1', externalUrl: 'https://wow.test/sub', audioType: 'ซับไทย' }
+    ];
+
+    const sorted = sortStreams(input);
+    assert.deepEqual(
+      sorted.map((s) => s.externalUrl),
+      ['https://wow.test/dub', 'https://go.test/dub', 'https://wow.test/sub', 'https://go.test/sub']
+    );
   });
 
   it('places Thai-dubbed streams from any provider ahead of subbed streams', () => {

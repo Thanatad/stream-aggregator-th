@@ -1,22 +1,46 @@
 const NOISE_PATTERNS = [
   /^image\s*:\s*/gi,
-  /ดูซีรี่ย์(?:จีน|เกาหลี|ญี่ปุ่น|ไทย|ฝรั่ง)?/gi,
-  /ดูซีรีส์(?:จีน|เกาหลี|ญี่ปุ่น|ไทย|ฝรั่ง)?/gi,
+  /ดู(?:ซีรี่ย์|ซีรีย์|ซีรีส์|ซีรี่ส์|ซีรี่)(?:จีน|เกาหลี|ญี่ปุ่น|ไทย|ฝรั่ง|วาย)?/gi,
+  /(?:ซีรี่ย์|ซีรีย์|ซีรีส์|ซีรี่ส์)(?:จีน|เกาหลี|ญี่ปุ่น|ไทย|ฝรั่ง|วาย)?/gi,
+  /ดูละคร(?:ไทย|จีน|เกาหลี|ญี่ปุ่น|ฝรั่ง)?/gi,
   /ดูหนัง(?:ออนไลน์|ใหม่|ฟรี|ไทย|ฝรั่ง|จีน|เกาหลี)?/gi,
-  /ซีรี่ย์(?:จีน|เกาหลี|ญี่ปุ่น|ไทย|ฝรั่ง)?/gi,
-  /ซีรีส์(?:จีน|เกาหลี|ญี่ปุ่น|ไทย|ฝรั่ง)?/gi,
+  /(?:ซีซั่น|ซีซัน)\s*\d*/gi,
   /พากย์ไทย\s*\+?\s*ซับไทย/gi,
   /ซับไทย\s*\+?\s*พากย์ไทย/gi,
   /พากย์ไทย|ซับไทย|บรรยายไทย|เสียงไทย|ซาวด์แทร็ก|soundtrack/gi,
-  /ครบทุกตอน|เต็มเรื่อง|ยังไม่จบ|จบแล้ว|ตอนจบ|ชนโรง|อัปเดตล่าสุด/gi,
+  /ครบทุกตอน|เต็มเรื่อง|ยังไม่จบ|จบแล้ว|ตอนจบ|จบเรื่อง|ชนโรง|อัปเดตล่าสุด/gi,
   /\b(?:ep|episode)\.?\s*\d+(?:\s*[-–/]\s*\d+)?/gi,
   /ตอนที่\s*\d+(?:\s*[-–/]\s*\d+)?/gi,
   /\b(?:season|ss)\.?\s*\d+/gi,
   /ภาค\s*\d+/gi,
+  /\btv\s*series\b/gi,
+  /\buncut(?:\s*ver(?:sion)?)?\.?\b/gi,
+  /\b(?:end|complete|finished|ongoing)\s*$/gi,
   /\b(?:4k|uhd|fhd|full\s*hd|hd|sd|cam|ts|g4)\b/gi,
   /\b(?:19\d{2}|20\d{2})\b/g,
   /(?:^|\s)จบ(?=\s|$)/g
 ];
+
+const GENERIC_KEYS = new Set([
+  'end',
+  'complete',
+  'finished',
+  'ongoing',
+  'tv series',
+  'movie',
+  'series',
+  'drama',
+  'uncut ver',
+  'uncut version',
+  'mini'
+]);
+
+function isMeaningfulKey(key) {
+  const value = String(key || '').trim();
+  if (!value || GENERIC_KEYS.has(value)) return false;
+  const meaningful = value.replace(/[^a-z0-9\u0E00-\u0E7F]/g, '');
+  return meaningful.length >= 2;
+}
 
 function cleanText(text) {
   let result = String(text || '');
@@ -39,7 +63,7 @@ export function normalizeTitle(rawTitle) {
 
   const withoutParens = input.replace(/\(([^)]+)\)/g, (_, inner) => {
     const cleanedInner = cleanText(inner);
-    if (cleanedInner && /[a-z0-9]/.test(cleanedInner)) {
+    if (isMeaningfulKey(cleanedInner) && /[a-z0-9]/.test(cleanedInner)) {
       englishMatches.push(cleanedInner);
     }
     return ' ';
@@ -57,7 +81,7 @@ export function normalizeTitle(rawTitle) {
         primary,
         latinOnly.length >= 3 ? latinOnly : '',
         thaiOnly.length >= 2 ? thaiOnly : ''
-      ].filter(Boolean)
+      ].filter(isMeaningfulKey)
     )
   );
 

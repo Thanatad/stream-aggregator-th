@@ -1,8 +1,10 @@
 import { load } from 'cheerio';
 import { fetchText, fetchJson } from '../src/utils/http.js';
+import { resolveGetPlayerMedia } from '../src/utils/getplayer.js';
 import { detectAudioType } from '../src/services/normalize.js';
 
 const BASE_URL = 'https://wow-drama.com';
+const GETPLAY_HOSTS = ['getplay-cdn.com'];
 const CATEGORY_URLS = {
   'sat-series-cn': `${BASE_URL}/category/doo-free-24/`,
   'sat-series-kr': `${BASE_URL}/category/series-korea/`,
@@ -80,7 +82,7 @@ function parseCards(html) {
   return items;
 }
 
-function extractPlayerConfig(html) {
+export function extractPlayerConfig(html) {
   const $ = load(html);
   let epData = {};
   let miruAjaxUrl = `${BASE_URL}/wp-admin/admin-ajax.php`;
@@ -106,17 +108,67 @@ function extractPlayerConfig(html) {
     if (nonceMatch) miruNonce = nonceMatch[1];
   });
 
+  const tabLabels = {};
+  $('.miru-tab-btn').each((_, el) => {
+    const btn = $(el);
+    const target = btn.attr('data-target');
+    if (target) tabLabels[target] = btn.text().trim();
+  });
+
+  const groups = [];
+  $('.miru-ep-grid').each((_, el) => {
+    const grid = $(el);
+    const groupId = grid.attr('id') || '';
+    const label = tabLabels[groupId] || '';
+    const episodes = [];
+
+    grid.find('.miru-ep-btn').each((idx, btnEl) => {
+      const btn = $(btnEl);
+      const epId = btn.attr('data-ep-id') || btn.attr('data-id');
+      if (!epId) return;
+      const title =
+        btn.find('.miru-ep-title').text().trim() ||
+        btn.attr('title')?.trim() ||
+        `EP ${idx + 1}`;
+      episodes.push({
+        epId,
+        title,
+        episode: parseEpisodeNumber(title, idx + 1)
+      });
+    });
+
+    if (episodes.length) groups.push({ label, episodes });
+  });
+
   const description =
     $('meta[name="description"]').attr('content')?.trim() ||
     $('.entry-content p').first().text().trim() ||
     '';
 
-  return { epData, miruAjaxUrl, miruNonce, description };
+  return { epData, miruAjaxUrl, miruNonce, description, groups };
 }
 
 function parseEpisodeNumber(title, fallbackIndex) {
   const match = String(title || '').match(/(\d+)/);
   return match ? Number.parseInt(match[1], 10) : fallbackIndex;
+}
+
+function collectEpisodeMap({ epData, groups }) {
+  const episodes = new Map();
+  if (groups.length) {
+    for (const group of groups) {
+      for (const ep of group.episodes) {
+        if (!episodes.has(ep.episode)) episodes.set(ep.episode, ep.title);
+      }
+    }
+    return episodes;
+  }
+
+  Object.values(epData).forEach((ep, idx) => {
+    const epNum = parseEpisodeNumber(ep.title, idx + 1);
+    if (!episodes.has(epNum)) episodes.set(epNum, ep.title || `EP ${epNum}`);
+  });
+  return episodes;
 }
 
 export const wowdramaProvider = {
@@ -146,18 +198,17 @@ export const wowdramaProvider = {
 
   async getMeta(source) {
     const html = await fetchPage(source.url);
-    const { epData, description } = extractPlayerConfig(html);
+    const { epData, groups, description } = extractPlayerConfig(html);
 
-    const entries = Object.values(epData);
-    const videos = entries.length
-      ? entries.map((ep, idx) => {
-          const epNum = parseEpisodeNumber(ep.title, idx + 1);
-          return {
+    const episodeMap = collectEpisodeMap({ epData, groups });
+    const videos = episodeMap.size
+      ? [...episodeMap.entries()]
+          .sort(([a], [b]) => a - b)
+          .map(([episode, title]) => ({
             season: 1,
-            episode: epNum,
-            title: ep.title || `EP ${epNum}`
-          };
-        })
+            episode,
+            title: title || `EP ${episode}`
+          }))
       : [{ season: 1, episode: 1, title: 'EP 1' }];
 
     return {
@@ -169,53 +220,101 @@ export const wowdramaProvider = {
 
   async getStreams(source, { episode = 1 }) {
     const html = await fetchPage(source.url);
-    const { epData, miruAjaxUrl, miruNonce } = extractPlayerConfig(html);
+    const { epData, miruAjaxUrl, miruNonce, groups } = extractPlayerConfig(html);
 
-    const entries = Object.entries(epData);
-    if (!entries.length) return [];
-
-    let targetEntry = entries.find(([, ep], idx) => parseEpisodeNumber(ep.title, idx + 1) === episode);
-    if (!targetEntry) {
-      targetEntry = entries[episode - 1] || entries[0];
-    }
-
-    const [epId, epInfo] = targetEntry;
-    let playerUrl = epInfo.embed || '';
-
-    if (!playerUrl && miruNonce) {
-      const body = new URLSearchParams({
-        action: 'miru_get_api_player_url',
-        ep_id: epId,
-        server_idx: '0',
-        nonce: miruNonce
-      });
-      const res = await fetchJson(miruAjaxUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          Referer: source.url
-        },
-        body: body.toString()
-      });
-      if (res?.success && res.data?.url) {
-        playerUrl = res.data.url;
+    const targets = [];
+    if (groups.length) {
+      for (const group of groups) {
+        const targetEp = group.episodes.find((ep) => ep.episode === episode);
+        if (!targetEp) continue;
+        const tabAudio = detectAudioType(group.label);
+        targets.push({
+          epId: targetEp.epId,
+          title: targetEp.title,
+          audioLabel: tabAudio || group.label || source.audioType || 'ซับไทย'
+        });
+      }
+    } else {
+      const entries = Object.entries(epData);
+      if (!entries.length) return [];
+      let targetEntry = entries.find(
+        ([, ep], idx) => parseEpisodeNumber(ep.title, idx + 1) === episode
+      );
+      if (!targetEntry) targetEntry = entries[episode - 1] || entries[0];
+      if (targetEntry) {
+        targets.push({
+          epId: targetEntry[0],
+          title: targetEntry[1].title || `EP ${episode}`,
+          audioLabel: source.audioType || 'ซับไทย'
+        });
       }
     }
 
-    if (!playerUrl) return [];
+    const streams = await Promise.all(
+      targets.map(async (target) => {
+        let playerUrl = epData[target.epId]?.embed || '';
 
-    const audioLabel = source.audioType || 'ซับไทย';
-    const isDirect = /\.(m3u8|mp4)(\?|$)/i.test(playerUrl);
+        if (!playerUrl && miruNonce) {
+          try {
+            const body = new URLSearchParams({
+              action: 'miru_get_api_player_url',
+              ep_id: target.epId,
+              server_idx: '0',
+              nonce: miruNonce
+            });
+            const res = await fetchJson(miruAjaxUrl, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                Referer: source.url
+              },
+              body: body.toString()
+            });
+            if (res?.success && res.data?.url) {
+              playerUrl = res.data.url;
+            }
+          } catch {
+            return null;
+          }
+        }
 
-    return [
-      {
-        name: `wowdrama [${audioLabel}]`,
-        title: `${source.title} - ${epInfo.title || `EP ${episode}`}`,
-        audioType: audioLabel,
-        ...(isDirect
-          ? { url: playerUrl }
-          : { externalUrl: playerUrl, behaviorHints: { notWebReady: true } })
-      }
-    ];
+        if (!playerUrl) return null;
+
+        const isDirect = /\.(m3u8|mp4)(\?|$)/i.test(playerUrl);
+        let directUrl = isDirect ? playerUrl : '';
+        let proxyHeaders = null;
+        if (!directUrl) {
+          const resolved = await resolveGetPlayerMedia(playerUrl, {
+            hosts: GETPLAY_HOSTS,
+            parent: 'wow-drama.com'
+          });
+          if (resolved) {
+            directUrl = resolved.url;
+            proxyHeaders = resolved.headers;
+          }
+        }
+
+        return {
+          name: `wowdrama [${target.audioLabel}]`,
+          title: `${source.title} - ${target.title || `EP ${episode}`}`,
+          audioType: target.audioLabel,
+          ...(directUrl
+            ? {
+                url: directUrl,
+                ...(proxyHeaders
+                  ? {
+                      behaviorHints: {
+                        notWebReady: true,
+                        proxyHeaders: { request: proxyHeaders }
+                      }
+                    }
+                  : {})
+              }
+            : { externalUrl: playerUrl, behaviorHints: { notWebReady: true } })
+        };
+      })
+    );
+
+    return streams.filter(Boolean);
   }
 };

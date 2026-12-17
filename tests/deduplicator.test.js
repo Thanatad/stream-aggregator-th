@@ -91,6 +91,35 @@ describe('deduplicateItems', () => {
     assert.ok(saved.sources.goseries4k);
   });
 
+  it('does not merge unrelated series that share a streaming-site prefix', () => {
+    const idMap = createMemoryIdMap();
+    const items = [
+      {
+        provider: 'wowdrama',
+        url: 'https://wow-drama.com/the-substitute-2026/',
+        name: 'The Substitute',
+        rawTitle: 'ดูซีรี่ส์ The Substitute (2026) ซับไทย ครบทุกตอน',
+        poster: 'https://wow-drama.com/the-substitute.webp',
+        audioType: 'ซับไทย'
+      },
+      {
+        provider: 'wowdrama',
+        url: 'https://wow-drama.com/strange-junji-ito-2026/',
+        name: 'เรื่องประหลาด เล่าขานราตรี',
+        rawTitle: 'ดูซีรี่ส์ Strange: Junji Ito s Tales for Sleepless Nights (2026) ซับไทย',
+        poster: 'https://wow-drama.com/strange.webp',
+        audioType: 'ซับไทย'
+      }
+    ];
+
+    const metas = deduplicateItems('series', items, idMap);
+    assert.equal(metas.length, 2);
+    assert.notEqual(metas[0].id, metas[1].id);
+    assert.equal(metas[0].name, 'The Substitute');
+    assert.equal(metas[0].poster, 'https://wow-drama.com/the-substitute.webp');
+    assert.equal(metas[1].name, 'เรื่องประหลาด เล่าขานราตรี');
+  });
+
   it('reuses existing ID from idMap on subsequent calls', () => {
     const idMap = createMemoryIdMap();
     const first = deduplicateItems(

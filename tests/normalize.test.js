@@ -29,6 +29,25 @@ describe('normalizeTitle', () => {
     const res = normalizeTitle('ซีรีส์เกาหลี Squid Game ภาค 2 ตอนที่ 1-7 เต็มเรื่อง พากย์ไทย');
     assert.equal(res.primary, 'squid game');
   });
+
+  it('strips series prefixes and generic markers so unrelated titles stay separate', () => {
+    const substitute = normalizeTitle('ดูซีรี่ส์ The Substitute (2026) ซับไทย ครบทุกตอน');
+    assert.deepEqual(substitute.keys, ['the substitute']);
+
+    const junji = normalizeTitle(
+      'ดูซีรี่ส์ Strange: Junji Ito s Tales for Sleepless Nights (2026) ซับไทย'
+    );
+    assert.ok(!junji.keys.includes('ดูซีรี่ส์'));
+    assert.equal(junji.english, 'strange junji ito s tales for sleepless nights');
+
+    const princess = normalizeTitle(
+      'ดูซีรี่ย์จีน | รักจริงของเจ้าหญิงกำมะลอ (2024) พากย์ไทย EP.1-24 (END)'
+    );
+    assert.deepEqual(princess.keys, ['รักจริงของเจ้าหญิงกำมะลอ']);
+
+    const season = normalizeTitle('ดูซีรีส์ A Shop for Killers ซีซั่น 2');
+    assert.deepEqual(season.keys, ['a shop for killers']);
+  });
 });
 
 describe('detectAudioType', () => {
