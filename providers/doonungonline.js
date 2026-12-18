@@ -30,8 +30,19 @@ const DETAIL_CHECK_CONCURRENCY = 6;
 const DETAIL_CHECK_TIMEOUT_MS = 10000;
 const DETAIL_CACHE_MAX = 2000;
 const DETAIL_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const CATALOG_PAGE_SIZE = 32;
+const CATALOG_LIST_TTL_MS = 15 * 60 * 1000;
+const CATALOG_LIST_MAX = 20;
+const CATALOG_MAX_PAGES_PER_REQUEST = 5;
+const CATALOG_REST_TIMEOUT_MS = 15000;
+const REST_FIELDS = 'id,link,title,date,categories,_links,_embedded';
+const catalogLists = new Map();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DETAIL_CACHE_PATH = path.resolve(__dirname, '../data/doonung-detail-cache.json');
+const DEFAULT_DETAIL_CACHE_PATH = path.resolve(__dirname, '../data/doonung-detail-cache.json');
+
+function detailCachePath() {
+  return process.env.DOONUNG_DETAIL_CACHE_PATH || DEFAULT_DETAIL_CACHE_PATH;
+}
 
 function fetchPage(url, options = {}) {
   return fetchText(url, {
@@ -248,18 +259,6 @@ function isSeriesCard(url, title) {
   return /ซีรี่|ซีรีส์|ซีรีย์|ซีรี่ส์|\/series(?:[-/]|$)/i.test(decodedUrl);
 }
 
-export function hasEpisodeMarkers($) {
-  if ($('.episode-button').length > 0) return true;
-  if ($('[data-episode], [data-name^="EP"]').length > 0) return true;
-
-  let found = false;
-  $('button, option, a').each((_, el) => {
-    if (found) return;
-    if (/\bEP\.?\s*0?\d+/i.test($(el).text().trim())) found = true;
-  });
-  return found;
-}
-
 export function hasEpisodeElements(html) {
   return EPISODE_ELEMENT_PATTERN.test(String(html || ''));
 }
@@ -272,7 +271,7 @@ function loadDetailCache() {
   if (detailCacheLoaded) return;
   detailCacheLoaded = true;
   try {
-    const raw = fs.readFileSync(DETAIL_CACHE_PATH, 'utf8');
+    const raw = fs.readFileSync(detailCachePath(), 'utf8');
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return;
     const now = Date.now();
@@ -289,13 +288,14 @@ function loadDetailCache() {
 }
 
 function saveDetailCache() {
+  const cachePath = detailCachePath();
   const payload = JSON.stringify(Object.fromEntries(detailSeriesCache));
-  const dir = path.dirname(DETAIL_CACHE_PATH);
-  const tmpPath = `${DETAIL_CACHE_PATH}.tmp`;
+  const dir = path.dirname(cachePath);
+  const tmpPath = `${cachePath}.tmp`;
   fsp
     .mkdir(dir, { recursive: true })
     .then(() => fsp.writeFile(tmpPath, payload, 'utf8'))
-    .then(() => fsp.rename(tmpPath, DETAIL_CACHE_PATH))
+    .then(() => fsp.rename(tmpPath, cachePath))
     .catch((error) => {
       console.warn('[doonungonline] detail cache write failed:', error.message);
     });
@@ -415,42 +415,187 @@ function parseMovieCards(html) {
   return items;
 }
 
+function decodeHtml(value) {
+  return load(String(value || '')).text().trim();
+}
+
+function mapRestPost(post) {
+  const title = decodeHtml(post?.title?.rendered || '');
+  if (!title) return null;
+  const url = post?.link || '';
+  if (!url) return null;
+
+  const media = post?._embedded?.['wp:featuredmedia']?.[0];
+  const poster =
+    media?.source_url ||
+    media?.media_details?.sizes?.full?.source_url ||
+    media?.media_details?.sizes?.large?.source_url ||
+    '';
+
+  return {
+    provider: 'doonungonline',
+    url,
+    name: title,
+    rawTitle: title,
+    poster,
+    audioType: detectAudioType(title),
+    categories: Array.isArray(post?.categories) ? post.categories : []
+  };
+}
+
+function buildRestPostsUrl(page, search) {
+  const params = new URLSearchParams({
+    per_page: String(CATALOG_PAGE_SIZE),
+    page: String(page),
+    orderby: 'date',
+    order: 'desc',
+    _embed: 'wp:featuredmedia',
+    _fields: REST_FIELDS
+  });
+  if (search) params.set('search', search);
+  return `${BASE_URL}/wp-json/wp/v2/posts?${params.toString()}`;
+}
+
+function fetchRestPosts(page, search) {
+  return fetchJson(buildRestPostsUrl(page, search), {
+    headers: { ...REQUEST_HEADERS, Accept: 'application/json' },
+    timeoutMs: CATALOG_REST_TIMEOUT_MS
+  });
+}
+
+function isSeriesByMetadata(item) {
+  if ((item.categories || []).some((id) => SERIES_CATEGORY_IDS.has(id))) return true;
+  return isSeriesCard(item.url, item.name);
+}
+
+async function filterRestSeries(items) {
+  const prelimMovies = items.filter((item) => !isSeriesByMetadata(item));
+  return filterSeriesDetails(prelimMovies);
+}
+
+function getCatalogList(key) {
+  const now = Date.now();
+  const existing = catalogLists.get(key);
+  if (existing && existing.expiresAt > now) return existing;
+
+  if (existing) catalogLists.delete(key);
+  const state = {
+    items: [],
+    nextPage: 1,
+    exhausted: false,
+    expiresAt: now + CATALOG_LIST_TTL_MS,
+    loading: null
+  };
+  catalogLists.set(key, state);
+  while (catalogLists.size > CATALOG_LIST_MAX) {
+    catalogLists.delete(catalogLists.keys().next().value);
+  }
+  return state;
+}
+
+async function loadNextCatalogPage(state, search) {
+  if (state.exhausted) return;
+  if (state.loading) return state.loading;
+
+  state.loading = (async () => {
+    const page = state.nextPage;
+    let posts;
+    try {
+      posts = await fetchRestPosts(page, search);
+    } catch (error) {
+      if (Number(error?.status) === 400) {
+        state.exhausted = true;
+        return;
+      }
+      throw error;
+    }
+
+    if (!Array.isArray(posts) || posts.length === 0) {
+      state.exhausted = true;
+      return;
+    }
+
+    const mapped = posts.map(mapRestPost).filter(Boolean);
+    const movies = await filterRestSeries(mapped);
+    state.items.push(...movies);
+    state.nextPage = page + 1;
+    if (posts.length < CATALOG_PAGE_SIZE) state.exhausted = true;
+  })().finally(() => {
+    state.loading = null;
+  });
+
+  return state.loading;
+}
+
+async function getMovieCatalogFromRest(catalogId, extra) {
+  const search = catalogId === 'sat-movies-search' ? String(extra.search || '').trim() : '';
+  if (catalogId === 'sat-movies-search' && !search) return [];
+
+  const skip = Math.max(0, Number.parseInt(extra.skip, 10) || 0);
+  const key = catalogId === 'sat-movies-search' ? `search:${search.toLowerCase()}` : 'latest';
+  const state = getCatalogList(key);
+
+  let pagesLoaded = 0;
+  while (
+    !state.exhausted &&
+    state.items.length <= skip &&
+    pagesLoaded < CATALOG_MAX_PAGES_PER_REQUEST
+  ) {
+    await loadNextCatalogPage(state, search);
+    pagesLoaded += 1;
+  }
+
+  return state.items.slice(skip, skip + CATALOG_PAGE_SIZE);
+}
+
+async function getMovieCatalogFromHomepage(catalogId, extra = {}) {
+  const page = Math.floor((Number(extra.skip) || 0) / 32) + 1;
+  let targetUrl = null;
+
+  if (catalogId === 'sat-movies-search') {
+    if (!extra.search) return [];
+    targetUrl = `${BASE_URL}/search_movie/?keyword=${encodeURIComponent(extra.search)}`;
+  } else {
+    targetUrl = page > 1 ? `${BASE_URL}/page/${page}/` : `${BASE_URL}/`;
+  }
+
+  const html = await fetchPage(targetUrl);
+  const items = parseMovieCards(html);
+  const prelimMovies = items.filter(
+    (item) => !isSeriesCard(item.url, `${item.name} ${item.rawTitle}`)
+  );
+
+  const [seriesUrls, detailMovies] = await Promise.all([
+    fetchSeriesUrlSet(items).catch(() => new Set()),
+    filterSeriesDetails(prelimMovies)
+  ]);
+
+  return detailMovies.filter((item) => !seriesUrls.has(canonicalUrl(item.url)));
+}
+
 export const doonungonlineProvider = {
   name: 'doonungonline',
 
   async getCatalog(type, catalogId, extra = {}) {
     if (type !== 'movie') return [];
+    if (catalogId !== 'sat-movies-latest' && catalogId !== 'sat-movies-search') return [];
+    if (catalogId === 'sat-movies-search' && !extra.search) return [];
 
-    const page = Math.floor((extra.skip || 0) / 32) + 1;
-    let targetUrl = null;
-
-    if (catalogId === 'sat-movies-search') {
-      if (!extra.search) return [];
-      targetUrl = `${BASE_URL}/search_movie/?keyword=${encodeURIComponent(extra.search)}`;
-    } else if (catalogId === 'sat-movies-latest') {
-      targetUrl = page > 1 ? `${BASE_URL}/page/${page}/` : `${BASE_URL}/`;
-    } else {
-      return [];
+    try {
+      return await getMovieCatalogFromRest(catalogId, extra);
+    } catch (error) {
+      console.warn(
+        '[doonungonline] REST catalog failed, falling back to homepage:',
+        error?.message || error
+      );
+      return getMovieCatalogFromHomepage(catalogId, extra);
     }
-
-    const html = await fetchPage(targetUrl);
-    const items = parseMovieCards(html);
-    const prelimMovies = items.filter(
-      (item) => !isSeriesCard(item.url, `${item.name} ${item.rawTitle}`)
-    );
-
-    const [seriesUrls, detailMovies] = await Promise.all([
-      fetchSeriesUrlSet(items).catch(() => new Set()),
-      filterSeriesDetails(prelimMovies)
-    ]);
-
-    return detailMovies.filter((item) => !seriesUrls.has(canonicalUrl(item.url)));
   },
 
   async getMeta(source, context = {}) {
     const html = await fetchPage(source.url);
     const $ = load(html);
-    if (context.type === 'movie' && hasEpisodeMarkers($)) return null;
+    if (context.type === 'movie' && hasEpisodeElements(html)) return null;
 
     const description =
       $('meta[name="description"]').attr('content')?.trim() ||
@@ -466,7 +611,7 @@ export const doonungonlineProvider = {
   async getStreams(source, context = {}) {
     const html = await fetchPage(source.url);
     const $ = load(html);
-    if (context.type === 'movie' && hasEpisodeMarkers($)) return [];
+    if (context.type === 'movie' && hasEpisodeElements(html)) return [];
 
     const seenUrls = new Set();
     const playerUrls = [];
