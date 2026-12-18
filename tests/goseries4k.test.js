@@ -124,7 +124,7 @@ describe('goseries4k provider audio tabs', () => {
     }
   });
 
-  it('falls back to externalUrl for torbo007 embeds', async () => {
+  it('skips torbo007 embeds instead of returning an ad-filled externalUrl', async () => {
     const originalFetch = globalThis.fetch;
     const fetchCalls = [];
     globalThis.fetch = async (url) => {
@@ -138,14 +138,7 @@ describe('goseries4k provider audio tabs', () => {
     try {
       const source = { url: 'https://goseries4k.com/torbo/', title: 'Torbo', audioType: 'พากย์ไทย' };
       const streams = await goseries4kProvider.getStreams(source, { episode: 1 });
-      assert.equal(streams.length, 1);
-      assert.equal(streams[0].audioType, 'พากย์ไทย');
-      assert.equal(streams[0].url, undefined);
-      assert.equal(
-        streams[0].externalUrl,
-        'https://torbo007.com/embed/dfc45574067b34404a132c37a5dbeb88'
-      );
-      assert.equal(streams[0].behaviorHints.notWebReady, true);
+      assert.equal(streams.length, 0);
       assert.deepEqual(fetchCalls, ['https://goseries4k.com/torbo/']);
     } finally {
       globalThis.fetch = originalFetch;

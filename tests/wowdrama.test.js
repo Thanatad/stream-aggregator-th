@@ -17,7 +17,7 @@ const CATEGORY_HTML = `
 const DETAIL_HTML = `
   <meta name="description" content="Test description" />
   <script>
-    var epData = {"1":{"title":"EP 1","embed":"https://player.test/embed/1"}};
+    var epData = {"1":{"title":"EP 1","embed":"https://cdn.test/detail.m3u8"}};
     var miruAjaxUrl = "https://wow-drama.com/wp-admin/admin-ajax.php";
     var miruNonce = "nonce";
   </script>
@@ -142,6 +142,37 @@ describe('wowdrama provider', () => {
         ep2.map((stream) => stream.audioType),
         ['ซับไทย']
       );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('skips embeds that cannot be resolved instead of returning externalUrl', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target === 'https://wow-drama.com/unresolvable-2026/') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            `<script>var epData = {"1":{"title":"EP 1","embed":"https://getplay-cdn.com/embed/${'c'.repeat(32)}"}};</script>`
+        };
+      }
+      if (target.includes('/api/v2/stream/')) {
+        return { ok: false, status: 500, text: async () => 'error' };
+      }
+      throw new Error(`Unexpected fetch ${target}`);
+    };
+
+    try {
+      const source = {
+        url: 'https://wow-drama.com/unresolvable-2026/',
+        title: 'Unresolvable',
+        audioType: 'ซับไทย'
+      };
+      const streams = await wowdramaProvider.getStreams(source, { episode: 1 });
+      assert.deepEqual(streams, []);
     } finally {
       globalThis.fetch = originalFetch;
     }

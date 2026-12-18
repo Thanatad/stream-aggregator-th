@@ -294,23 +294,21 @@ export const wowdramaProvider = {
           }
         }
 
+        if (!directUrl) return null;
+
         return {
           name: `wowdrama [${target.audioLabel}]`,
           title: `${source.title} - ${target.title || `EP ${episode}`}`,
           audioType: target.audioLabel,
-          ...(directUrl
+          url: directUrl,
+          ...(proxyHeaders
             ? {
-                url: directUrl,
-                ...(proxyHeaders
-                  ? {
-                      behaviorHints: {
-                        notWebReady: true,
-                        proxyHeaders: { request: proxyHeaders }
-                      }
-                    }
-                  : {})
+                behaviorHints: {
+                  notWebReady: true,
+                  proxyHeaders: { request: proxyHeaders }
+                }
               }
-            : { externalUrl: playerUrl, behaviorHints: { notWebReady: true } })
+            : {})
         };
       })
     );

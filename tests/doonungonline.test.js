@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isSeriesTitle, pickPosterUrl, hasEpisodeElements } from '../providers/doonungonline.js';
+import {
+  isSeriesTitle,
+  pickPosterUrl,
+  hasEpisodeElements,
+  doonungonlineProvider
+} from '../providers/doonungonline.js';
 
 describe('isSeriesTitle', () => {
   it('matches all Thai series spellings and episode markers', () => {
@@ -78,5 +83,89 @@ describe('pickPosterUrl', () => {
 
   it('returns an empty string when every candidate is a placeholder', () => {
     assert.equal(pickPosterUrl(['data:image/svg+xml;base64,abc', '', null], base), '');
+  });
+});
+
+function mockResponse(status, body) {
+  return { ok: status >= 200 && status < 300, status, text: async () => body };
+}
+
+const SOURCE_PAGE = `
+  <iframe id="player_iframe" src="https://proxyplayerth.com/vod/TOKEN"></iframe>
+`;
+
+const VOD_PAGE = `
+  <iframe id="player_iframe" data-src="https://proxyplayerth.com/vod-stream/TOKEN"></iframe>
+`;
+
+const DIRECT_M3U8 = 'https://cdn.test/movie.m3u8';
+
+describe('doonungonline getStreams', () => {
+  it('returns the extracted m3u8 even when the probe check fails', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target === 'https://doonungonline.com/movie-2026/') {
+        return mockResponse(200, SOURCE_PAGE);
+      }
+      if (target === 'https://proxyplayerth.com/vod/TOKEN') {
+        return mockResponse(200, VOD_PAGE);
+      }
+      if (target === 'https://proxyplayerth.com/vod-stream/TOKEN') {
+        return mockResponse(200, `<script>file: "${DIRECT_M3U8}"</script>`);
+      }
+      if (target === DIRECT_M3U8) {
+        return mockResponse(200, 'not-an-hls-playlist');
+      }
+      throw new Error(`Unexpected fetch ${target}`);
+    };
+
+    try {
+      const source = {
+        url: 'https://doonungonline.com/movie-2026/',
+        title: 'Movie (2026)',
+        audioType: 'พากย์ไทย'
+      };
+      const streams = await doonungonlineProvider.getStreams(source, { type: 'movie' });
+      assert.equal(streams.length, 1);
+      assert.equal(streams[0].url, DIRECT_M3U8);
+      assert.equal(streams[0].externalUrl, undefined);
+      assert.equal(streams[0].behaviorHints.notWebReady, true);
+      assert.equal(
+        streams[0].behaviorHints.proxyHeaders.request.Referer,
+        'https://proxyplayerth.com/'
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('skips proxyplayer embeds that cannot be resolved instead of externalUrl', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target === 'https://doonungonline.com/broken-2026/') {
+        return mockResponse(200, SOURCE_PAGE);
+      }
+      if (target === 'https://proxyplayerth.com/vod/TOKEN') {
+        return mockResponse(200, VOD_PAGE);
+      }
+      if (target === 'https://proxyplayerth.com/vod-stream/TOKEN') {
+        return mockResponse(500, '<html>Server Error</html>');
+      }
+      throw new Error(`Unexpected fetch ${target}`);
+    };
+
+    try {
+      const source = {
+        url: 'https://doonungonline.com/broken-2026/',
+        title: 'Broken (2026)',
+        audioType: 'พากย์ไทย'
+      };
+      const streams = await doonungonlineProvider.getStreams(source, { type: 'movie' });
+      assert.deepEqual(streams, []);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

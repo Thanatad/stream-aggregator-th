@@ -487,35 +487,33 @@ export const doonungonlineProvider = {
       let viaProxy = false;
 
       if (!directUrl && isProxyPlayerUrl(playerUrl)) {
-        directUrl = await resolveProxyMedia(playerUrl);
-        if (directUrl && /\.m3u8(\?|$)/i.test(directUrl)) {
-          directUrl = await resolvePlayableMedia(directUrl);
+        const extracted = await resolveProxyMedia(playerUrl);
+        if (extracted) {
+          viaProxy = true;
+          directUrl = (await resolvePlayableMedia(extracted)) || extracted;
         }
-        if (directUrl) viaProxy = true;
       }
+
+      if (!directUrl) continue;
 
       streams.push({
         name: `doonungonline [${audioLabel}]`,
         title: source.title,
         audioType: audioLabel,
-        ...(directUrl
+        url: directUrl,
+        ...(viaProxy
           ? {
-              url: directUrl,
-              ...(viaProxy
-                ? {
-                    behaviorHints: {
-                      notWebReady: true,
-                      proxyHeaders: {
-                        request: {
-                          Referer: PROXYPLAYER_ORIGIN,
-                          'User-Agent': USER_AGENT
-                        }
-                      }
-                    }
+              behaviorHints: {
+                notWebReady: true,
+                proxyHeaders: {
+                  request: {
+                    Referer: PROXYPLAYER_ORIGIN,
+                    'User-Agent': USER_AGENT
                   }
-                : {})
+                }
+              }
             }
-          : { externalUrl: playerUrl, behaviorHints: { notWebReady: true } })
+          : {})
       });
     }
 
