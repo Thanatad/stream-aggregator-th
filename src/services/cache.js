@@ -2,6 +2,7 @@ export const CATALOG_TTL_MS = 15 * 60 * 1000;
 export const CATALOG_FAILURE_TTL_MS = 30 * 1000;
 export const META_TTL_MS = 6 * 60 * 60 * 1000;
 export const STREAM_TTL_MS = 30 * 60 * 1000;
+export const STREAM_FAILURE_TTL_MS = 30 * 1000;
 
 /**
  * Create an in-memory LRU cache with per-entry TTL.

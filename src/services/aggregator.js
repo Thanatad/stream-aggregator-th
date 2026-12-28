@@ -3,7 +3,8 @@ import {
   CATALOG_TTL_MS,
   CATALOG_FAILURE_TTL_MS,
   META_TTL_MS,
-  STREAM_TTL_MS
+  STREAM_TTL_MS,
+  STREAM_FAILURE_TTL_MS
 } from './cache.js';
 import { deduplicateItems } from './deduplicator.js';
 import { sortStreams } from './streamSorter.js';
@@ -54,7 +55,13 @@ function formatCatalogLabel(type, catalogId, extra) {
 /**
  * Create the aggregator service coordinating providers, caching, deduplication, and sorting.
  */
-export function createAggregator({ providers, idMap, catalogTtlMs = CATALOG_TTL_MS }) {
+export function createAggregator({
+  providers,
+  idMap,
+  catalogTtlMs = CATALOG_TTL_MS,
+  streamTtlMs = STREAM_TTL_MS,
+  streamFailureTtlMs = STREAM_FAILURE_TTL_MS
+}) {
   const providerByName = new Map(providers.map((p) => [p.name, p]));
   const inFlightCatalogs = new Map();
 
@@ -260,7 +267,7 @@ export function createAggregator({ providers, idMap, catalogTtlMs = CATALOG_TTL_
     });
 
     const sorted = sortStreams(rawStreams);
-    cache.set(cacheKey, sorted, STREAM_TTL_MS);
+    cache.set(cacheKey, sorted, sorted.length ? streamTtlMs : streamFailureTtlMs);
     return sorted;
   }
 

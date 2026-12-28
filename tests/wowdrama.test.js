@@ -147,6 +147,66 @@ describe('wowdrama provider', () => {
     }
   });
 
+  it('uses the provider timeout for the miru AJAX player lookup', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalTimeout = AbortSignal.timeout;
+    const timeouts = [];
+    let ajaxTimeout = 0;
+
+    AbortSignal.timeout = (ms) => {
+      timeouts.push(ms);
+      return originalTimeout.call(AbortSignal, ms);
+    };
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target === 'https://wow-drama.com/ajax-only-2026/') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            `<script>var epData = {"7":{"title":"EP 7","embed":""}}; var miruAjaxUrl = "https://wow-drama.com/wp-admin/admin-ajax.php"; var miruNonce = "nonce";</script>`
+        };
+      }
+      if (target.includes('admin-ajax.php')) {
+        ajaxTimeout = timeouts.at(-1) || 0;
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              success: true,
+              data: { url: `https://getplay-cdn.com/embed/${'d'.repeat(32)}` }
+            })
+        };
+      }
+      if (target.includes('/api/v2/stream/')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ status: 1, stream_id: 'deadbeef' })
+        };
+      }
+      if (target.endsWith('/index.m3u8')) {
+        return { ok: true, status: 200, text: async () => '#EXTM3U\n#EXT-X-VERSION:3\n' };
+      }
+      throw new Error(`Unexpected fetch ${target}`);
+    };
+
+    try {
+      const source = {
+        url: 'https://wow-drama.com/ajax-only-2026/',
+        title: 'Ajax Only',
+        audioType: 'พากย์ไทย'
+      };
+      const streams = await wowdramaProvider.getStreams(source, { type: 'series', episode: 7 });
+      assert.equal(streams.length, 1);
+      assert.equal(ajaxTimeout, Number(process.env.WOWDRAMA_TIMEOUT_MS) || 60000);
+    } finally {
+      globalThis.fetch = originalFetch;
+      AbortSignal.timeout = originalTimeout;
+    }
+  });
+
   it('skips embeds that cannot be resolved instead of returning externalUrl', async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = async (url) => {

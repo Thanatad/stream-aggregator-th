@@ -76,6 +76,55 @@ describe('aggregator catalog cache', () => {
     assert.equal(fresh[0].name, 'New Movie');
   });
 
+  it('caches empty stream results briefly so transient failures can recover', async () => {
+    let streamCalls = 0;
+    const provider = {
+      name: 'test',
+      async getStreams() {
+        streamCalls += 1;
+        if (streamCalls === 1) return [];
+        return [
+          {
+            name: 'test [พากย์ไทย]',
+            title: 'EP 7',
+            url: 'https://cdn.test/7.m3u8',
+            audioType: 'พากย์ไทย'
+          }
+        ];
+      }
+    };
+    const idMap = {
+      get: (id) =>
+        id === 'sat:series:test'
+          ? { name: 'Test Series', sources: { test: { url: 'https://wow.test/series/' } } }
+          : null
+    };
+    const aggregator = createAggregator({
+      providers: [provider],
+      idMap,
+      streamTtlMs: 5000,
+      streamFailureTtlMs: 50
+    });
+
+    const rawId = 'sat:series:test:1:7';
+    const first = await aggregator.getStreams('series', rawId);
+    assert.deepEqual(first, []);
+    assert.equal(streamCalls, 1);
+
+    const cachedEmpty = await aggregator.getStreams('series', rawId);
+    assert.deepEqual(cachedEmpty, []);
+    assert.equal(streamCalls, 1);
+
+    await sleep(60);
+
+    const recovered = await aggregator.getStreams('series', rawId);
+    assert.equal(recovered.length, 1);
+    assert.equal(streamCalls, 2);
+
+    await aggregator.getStreams('series', rawId);
+    assert.equal(streamCalls, 2);
+  });
+
   it('warms all home catalogs', async () => {
     const provider = {
       name: 'test',

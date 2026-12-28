@@ -268,7 +268,8 @@ export const wowdramaProvider = {
                 'Content-Type': 'application/x-www-form-urlencoded',
                 Referer: source.url
               },
-              body: body.toString()
+              body: body.toString(),
+              timeoutMs: REQUEST_TIMEOUT_MS
             });
             if (res?.success && res.data?.url) {
               playerUrl = res.data.url;
